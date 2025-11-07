@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ebelik Alanında Emzirme Sorunları Eğitici Oyunu</title>
+    <!-- Tailwind CSS CDN (UI elementleri için) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js CDN (3D ortam için) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Tone.js CDN (Müzik ve ses efektleri için) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    <style>
+        /* Genel Stil ve Font Ayarları */
+        body {
+            margin: 0;
+            overflow: hidden; /* Canvas'ın kaplaması için */
+            font-family: 'Inter', sans-serif;
+            background-color: #f0f4f8; /* Açık pastel mavi */
+        }
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none; /* 3D etkileşimi engellememek için */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            padding: 2rem;
+            box-sizing: border-box;
+        }
+        .ui-panel {
+            pointer-events: auto; /* Tıklanabilir olması için */
+            background-color: rgba(255, 255, 255, 0.95);
+            border-radius: 1.5rem;
+            padding: 1.5rem;
+            max-width: 90%;
+            width: 500px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            border: 2px solid #a7c5eb; /* Pastel mavi sınır */
+        }
+        .feedback-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: #4CAF50;
+            color: white;
+            padding: 1rem 2rem;
+            border-radius: 9999px;
+            font-size: 1.5rem;
+            font-weight: bold;
+            text-align: center;
+            z-index: 1000;
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+            pointer-events: none;
+        }
+
+        /* Buton Stilleri */
+        .game-button {
+            padding: 0.75rem 1.5rem;
+            margin: 0.5rem 0;
+            width: 100%;
+            border-radius: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-align: center;
+        }
+        .game-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .start-button {
+            background-color: #63b3ed; /* Pastel mavi */
+            color: white;
+        }
+        .start-button:hover {
+            background-color: #4299e1;
+        }
+        .option-button {
+            background-color: #ffe8d6; /* Pastel krem */
+            color: #333;
+            border: 1px solid #ffbb8e;
+        }
+        .option-button:hover {
+            background-color: #ffdab3;
+        }
+        /* Mobil Uyumluluk */
+        @media (max-width: 768px) {
+            .ui-panel {
+                padding: 1rem;
+                width: 95%;
+            }
+            .feedback-message {
+                font-size: 1.2rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <!-- Three.js Canvas burada yer alacak -->
+    <div id="ui-overlay">
+        <!-- Üst kısım: Skor ve Kontroller -->
+        <div class="w-full flex justify-between items-start">
+            <div id="score-display" class="ui-panel text-lg font-bold shadow-lg" style="pointer-events: auto;">
+                Puan: 0 / Yıldız: 0
+            </div>
+            <div id="control-panel" style="pointer-events: auto;">
+                <button id="mute-button" class="game-button px-4 py-2" style="width: auto;">
+                    🔊 Müzik
+                </button>
+            </div>
+        </div>
+
+        <!-- Orta kısım: Geri bildirim mesajı -->
+        <div id="global-feedback" class="feedback-message"></div>
+
+        <!-- Alt kısım: Oyun Durumu / Problem Paneli -->
+        <div id="game-panel" class="ui-panel flex flex-col items-center">
+            <h1 class="text-2xl font-extrabold text-[#4299e1] mb-4">Ebelik Simülasyonu: Emzirme Sorunları</h1>
+            <p class="text-gray-600 mb-6">Emzirme algoritmalarını çözmeye hazır mısın? Amacın tüm görevleri doğru çözerek "Ebe Ustası" unvanını kazanmak!</p>
+            <button id="start-game-button" class="start-button game-button w-64">
+                Simülasyonu Başlat
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Global Firebase değişkenlerinin tanımlanması (Kullanılmasa bile yapı gereği tanımlanmalıdır)
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+    const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : '';
+    
+    // API Key (Boş bırakılmalıdır)
+    const apiKey = ""; 
+
+    // THREE.JS GEREKLİ NESNELER
+    let scene, camera, renderer, mother, baby, light;
+    let isInitialized = false;
+    let raycaster = new THREE.Raycaster();
+    let mouse = new THREE.Vector2();
+    let targetRotation = 0;
+    const rotationSpeed = 0.005;
+    
+    // TONE.JS MÜZİK VE SES
+    let bgm = null;
+    let isMuted = false;
+    const synth = new Tone.PolySynth(Tone.Synth, {
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.05, decay: 0.1, sustain: 0.3, release: 1 }
+    }).toDestination();
+    
+    // OYUN VERİSİ VE DURUMU
+    let currentScenarioIndex = 0;
+    let score = 0;
+    let stars = 0;
+    let isGameActive = false;
+    let isWaitingForInput = false;
+
+    // Emzirme Sorunları ve Çözümleri (Türkçe İçerik)
+    const SCENARIOS = [
+        {
+            problem: "Anne, emzirmenin çok ağrılı olduğunu, meme ucunda çatlaklar oluştuğunu bildiriyor. İlk ebelik müdahalen ne olmalıdır?",
+            options: [
+                "Ağrıyı kesmek için hızlıca mama takviyesi öner.",
+                "Bebeğin doğru pozisyonda ve derin emme ile yakalandığını kontrol et. Yanlış bağlanma en yaygın nedendir.", // Doğru
+                "Emzirmeden hemen sonra meme ucuna bir miktar anne sütü sürülmesini öner.", // Bu da doğru ama temel sorun bağlantı
+                "Emzirme aralarını 6 saate kadar uzatmasını söyle."
+            ],
+            correctIndex: 1,
+            positiveFeedback: "Harika! Bağlanma kontrolü ve düzeltmesi, meme ucu yaralarının temel çözümüdür.",
+            negativeHint: "Öğretici İpucu: Meme ucu yaralarının %90'ı yanlış bağlanma ve emme tekniğinden kaynaklanır. Önce pozisyonu düzeltmelisin!"
+        },
+        {
+            problem: "Anne, bebeğinin son günlerde çok sık emdiğini ancak hala aç göründüğünü, sütünün az geldiğinden endişe ettiğini söylüyor. Ne yapmalısın?",
+            options: [
+                "Anneye günde sadece 3 kez emzirmesini ve araları uzatmasını öner.",
+                "Anneye besleyici olması için hemen katı gıdaya başlamasını öner.",
+                "Sık emzirmeyi, her iki memeyi de boşaltmayı ve annenin yeterli sıvı/besin aldığından emin olmayı teşvik et.", // Doğru
+                "Stresini azaltmak için hemen sakinleştirici bir ilaç almasını tavsiye et."
+            ],
+            correctIndex: 2,
+            positiveFeedback: "Mükemmel! Sık emzirme, arz-talep mekanizması ile süt üretimini artırmanın en doğal yoludur.",
+            negativeHint: "Öğretici İpucu: Süt üretimi, memelerin ne kadar sık ve ne kadar boşaltıldığı ile doğrudan ilişkilidir. Sık emzirme olmazsa üretim azalır."
+        },
+        {
+            problem: "Doğumdan sonra bebek, memeyi yakalamayı sürekli reddediyor ve huzursuzlanıyor. Anne moralsizleşiyor. Hangi yaklaşım en iyisidir?",
+            options: [
+                "Biberonla beslemeye geçilmesini zorunlu kıl.",
+                "Ten tene temas (Skin-to-Skin) öner. Bu, bebeğin içgüdüsel olarak memeye yönelmesini ve sakinleşmesini sağlar.", // Doğru
+                "Bebek ağlayana kadar zorla tutmaya çalış.",
+                "Emzirmeyi bir gün ertelemesini söyle."
+            ],
+            correctIndex: 1,
+            positiveFeedback: "Doğru! Ten tene temas, hem annenin hem de bebeğin sakinleşmesini sağlar ve 'altın saat' içgüdülerini harekete geçirir.",
+            negativeHint: "Öğretici İpucu: Bebek emmeyi reddederse, zorlamayın. Ten tene temas ve rahatlatıcı bir ortam, başarılı bağlanma şansını artırır."
+        },
+        {
+            problem: "Anne, memelerinin aşırı sert ve ağrılı olduğunu, 'taş gibi' hissettiğini belirtiyor. Göğüslerde aşırı doluluk (Engorgement) durumu var. Çözüm ne olmalıdır?",
+            options: [
+                "Buzla 1 saat aralıksız kompres yapmasını öner.",
+                "Sadece pompa kullanmasını ve bebeğe vermemesini söyle.",
+                "Emzirmeden önce bir miktar süt sağımı veya sıcak kompres uygulaması öner. Sık emzirme veya sağım ile memelerin boşaltılmasını sağla.", // Doğru
+                "Hiçbir şey yapmamasını ve kendiliğinden geçmesini beklemesini tavsiye et."
+            ],
+            correctIndex: 2,
+            positiveFeedback: "Bravo! Memelerin boşaltılması ve emzirmeyi kolaylaştırmak için ön sağım/kompres çok önemlidir.",
+            negativeHint: "Öğretici İpucu: Aşırı doluluk, sütün memede birikmesiyle oluşur. Tek çözüm, bu sütü boşaltmaktır. Sık emzirme veya sağım gereklidir."
+        }
+    ];
+
+    // Üstteki butonlar ve 2D paneller
+    const uiOverlay = document.getElementById('ui-overlay');
+    const gamePanel = document.getElementById('game-panel');
+    const scoreDisplay = document.getElementById('score-display');
+    const startButton = document.getElementById('start-game-button');
+    const globalFeedback = document.getElementById('global-feedback');
+    const muteButton = document.getElementById('mute-button');
+
+
+    // ===================================
+    // 1. THREE.JS ORTAM KURULUMU VE 3D MODELLER
+    // ===================================
+
+    function initThree() {
+        if (isInitialized) return;
+
+        // Scene
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xf0f4f8); // Pastel açık mavi
+
+        // Camera
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 1.5, 3); // Oda içine bakacak şekilde konumlandır
+
+        // Renderer
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.getElementById('game-container').appendChild(renderer.domElement);
+
+        // Lights (Işıklar)
+        light = new THREE.DirectionalLight(0xffffff, 1.5);
+        light.position.set(5, 10, 7.5);
+        scene.add(light);
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+
+        // Geometry Materials (Geometri Materyalleri)
+        const roomMaterial = new THREE.MeshLambertMaterial({ color: 0xe0e6f3, side: THREE.BackSide }); // Açık duvar rengi
+        const bedMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff });
+        const motherMaterial = new THREE.MeshLambertMaterial({ color: 0xffbb8e }); // Pastel ten rengi
+        const babyMaterial = new THREE.MeshLambertMaterial({ color: 0xffffff }); // Bebek beyaz battaniye rengi
+
+        // 3D Ortam: Doğumhane Odası (Basit Küp)
+        const roomGeometry = new THREE.BoxGeometry(10, 6, 10);
+        const room = new THREE.Mesh(roomGeometry, roomMaterial);
+        room.position.y = 3;
+        scene.add(room);
+
+        // 3D Nesne: Doğum Yatağı
+        const bedGeometry = new THREE.BoxGeometry(2, 0.5, 3);
+        const bed = new THREE.Mesh(bedGeometry, bedMaterial);
+        bed.position.set(0, 0.25, 0);
+        scene.add(bed);
+
+        // 3D Nesne: Anne (Basit Silindir)
+        const motherGeometry = new THREE.CylinderGeometry(0.3, 0.3, 1, 32);
+        mother = new THREE.Mesh(motherGeometry, motherMaterial);
+        mother.position.set(0, 1.0, -0.5);
+        scene.add(mother);
+
+        // 3D Nesne: Bebek (Basit Küre)
+        const babyGeometry = new THREE.SphereGeometry(0.15, 16, 16);
+        baby = new THREE.Mesh(babyGeometry, babyMaterial);
+        baby.position.set(-0.3, 0.75, -0.2); // Annenin yanında
+        scene.add(baby);
+
+        // Etkileşim için Mother/Baby objelerini Raycaster ile kullanacağız.
+        mother.name = "Mother";
+        baby.name = "Baby";
+
+        // Event Listeners (Olay Dinleyicileri)
+        window.addEventListener('resize', onWindowResize, false);
+        document.getElementById('game-container').addEventListener('mousemove', onMouseMove, false);
+        
+        isInitialized = true;
+    }
+
+    // Pencere yeniden boyutlandığında 3D ayarlarını güncelle
+    function onWindowResize() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // Fare hareket ettiğinde kamerayı yumuşakça döndür
+    function onMouseMove(event) {
+        // Ekranın orta noktasına göre hedef dönüşü hesapla
+        targetRotation = (event.clientX / window.innerWidth - 0.5) * 0.5;
+    }
+
+    // Animasyon Döngüsü (TWEEN.update() çağrılacak şekilde güncellendi)
+    function animate() {
+        requestAnimationFrame(animate);
+
+        // Yumuşak kamera dönüşü
+        camera.position.x += (targetRotation - camera.rotation.y) * rotationSpeed;
+        camera.lookAt(0, 1, 0);
+        
+        // TWEEN.js animasyonlarını güncelle
+        TWEEN.update();
+
+        renderer.render(scene, camera);
+    }
+
+    // ===================================
+    // 2. TONE.JS MÜZİK VE SES
+    // ===================================
+
+    // Hafif ve rahatlatıcı bir melodi oluşturur (Tone.js)
+    function startMusic() {
+        if (!bgm) {
+            // Melodi: C4, G4, A4, F4 (hafif, döngüsel)
+            const melody = ["C4", "G3", "A3", "F3", null, "G3", "C4", "F3"];
+            let noteIndex = 0;
+
+            bgm = new Tone.Loop(time => {
+                const note = melody[noteIndex % melody.length];
+                if (note) {
+                    synth.triggerAttackRelease(note, "8n", time);
+                }
+                noteIndex++;
+            }, "2n").start(0);
+
+            // Reverb ekleyerek daha yumuşak bir ses elde et
+            const reverb = new Tone.Reverb(2).toDestination();
+            synth.connect(reverb);
+        }
+
+        if (Tone.Transport.state !== 'started') {
+            Tone.start(); // Kullanıcı etkileşiminden sonra ses bağlamını başlat
+            Tone.Transport.start();
+        }
+    }
+
+    // Müzik düğmesi olay yöneticisi
+    muteButton.addEventListener('click', () => {
+        isMuted = !isMuted;
+        if (isMuted) {
+            Tone.Transport.stop();
+            muteButton.textContent = "🔇 Müzik Kapalı";
+        } else {
+            startMusic();
+            muteButton.textContent = "🔊 Müzik Açık";
+        }
+    });
+
+    // Ses efekti oynat (Kısa, pozitif geri bildirim)
+    function playPositiveSound() {
+        if (!isMuted) {
+            const feedbackSynth = new Tone.Synth().toDestination();
+            feedbackSynth.triggerAttackRelease("C5", "8n");
+            feedbackSynth.triggerAttackRelease("E5", "8n", "+0.1");
+            feedbackSynth.triggerAttackRelease("G5", "8n", "+0.2");
+        }
+    }
+
+    // ===================================
+    // 3. OYUN LOGİĞİ VE 2D UI ETKİLEŞİMİ
+    // ===================================
+
+    function showFeedback(text, isPositive) {
+        globalFeedback.textContent = text;
+        globalFeedback.style.backgroundColor = isPositive ? '#4CAF50' : '#FF9800';
+        globalFeedback.style.opacity = 1;
+
+        // Annenin rengini geri bildirime göre değiştir
+        const newColor = isPositive ? 0x98FB98 : 0xFF6347; // Açık yeşil (mutlu) veya Kırmızı (hata)
+        mother.material.color.setHex(newColor);
+        baby.material.color.setHex(newColor);
+        
+        // Bir süre sonra geri bildirimi kaldır
+        setTimeout(() => {
+            globalFeedback.style.opacity = 0;
+            // Rengi normale döndür
+            mother.material.color.setHex(0xffbb8e);
+            baby.material.color.setHex(0xffffff);
+        }, 2000);
+    }
+
+    function checkAnswer(selectedIndex) {
+        if (!isWaitingForInput) return;
+        isWaitingForInput = false;
+
+        const scenario = SCENARIOS[currentScenarioIndex];
+        const isCorrect = selectedIndex === scenario.correctIndex;
+
+        if (isCorrect) {
+            score++;
+            stars += 3; // Doğru cevapta 3 yıldız
+            showFeedback(scenario.positiveFeedback, true);
+            playPositiveSound();
+            
+            // Anne ve Bebek mutlu animasyonu (basit bir yukarı hareket)
+            new TWEEN.Tween(mother.position).to({ y: mother.position.y + 0.1 }, 100).yoyo(true).repeat(1).start();
+            new TWEEN.Tween(baby.position).to({ y: baby.position.y + 0.1 }, 100).yoyo(true).repeat(1).start();
+
+        } else {
+            showFeedback(`Yanlış Seçim. Tekrar deneme hakkın yok. ${scenario.negativeHint}`, false);
+        }
+
+        updateScoreDisplay();
+
+        // 2 saniye sonra sonraki senaryoya geç
+        setTimeout(() => {
+            currentScenarioIndex++;
+            if (currentScenarioIndex < SCENARIOS.length) {
+                loadScenario(currentScenarioIndex);
+            } else {
+                endGame();
+            }
+        }, isCorrect ? 2500 : 3500); // Hata mesajı biraz daha uzun kalsın
+    }
+
+    function updateScoreDisplay() {
+        scoreDisplay.innerHTML = `Puan: <span class="text-green-600">${score}</span> / Toplam Yıldız: <span class="text-yellow-500">${stars}</span>`;
+    }
+
+    function loadScenario(index) {
+        isWaitingForInput = true;
+        const scenario = SCENARIOS[index];
+        
+        // UI içeriğini oluştur
+        let content = `<h2 class="text-xl font-bold text-gray-800 mb-4">Görev ${index + 1}/${SCENARIOS.length}</h2>`;
+        content += `<p class="text-lg text-gray-700 mb-6">${scenario.problem}</p>`;
+        content += `<div class="flex flex-col space-y-3">`;
+
+        scenario.options.forEach((option, i) => {
+            content += `<button class="option-button game-button" onclick="checkAnswer(${i})">${option}</button>`;
+        });
+
+        content += `</div>`;
+        gamePanel.innerHTML = content;
+    }
+
+    function startGame() {
+        if (!isInitialized) return;
+
+        // Tone.js'i başlat (kullanıcı etkileşimi tetikledi)
+        if (!isMuted) {
+             startMusic();
+        }
+
+        isGameActive = true;
+        currentScenarioIndex = 0;
+        score = 0;
+        stars = 0;
+        updateScoreDisplay();
+        loadScenario(currentScenarioIndex);
+    }
+
+    function endGame() {
+        isGameActive = false;
+        isWaitingForInput = false;
+
+        const maxStars = SCENARIOS.length * 3;
+        let finalFeedback = "";
+        let badge = "";
+
+        if (score === SCENARIOS.length) {
+            badge = "Ebe Ustası 🏆";
+            finalFeedback = "Tebrikler! Tüm emzirme sorunlarını başarıyla çözdün. Mükemmel bir Ebe Ustası adayı olduğunu kanıtladın!";
+        } else if (score >= SCENARIOS.length / 2) {
+            badge = "Gümüş Biberon 🥈";
+            finalFeedback = "İyi iş çıkardın! Çoğu sorunu doğru bildin. Birkaç ufak tekrarla uzmanlığa çok yakınsın.";
+        } else {
+            badge = "Bronz Biberon 🥉";
+            finalFeedback = "Başlangıç için güzel, ancak emzirme algoritmaları konusunda daha fazla çalışmaya ihtiyacın var. Öğretici ipuçlarını gözden geçir!";
+        }
+
+        // Final ekranı UI içeriği
+        let content = `<h2 class="text-2xl font-extrabold text-[#4299e1] mb-3">Oyun Bitti!</h2>`;
+        content += `<p class="text-xl font-bold text-gray-800 mb-2">${badge}</p>`;
+        content += `<p class="text-gray-700 mb-6">${finalFeedback}</p>`;
+        content += `<p class="text-2xl font-extrabold mb-6">Toplam Skor: <span class="text-green-600">${score}/${SCENARIOS.length}</span> (Yıldız: ${stars}/${maxStars})</p>`;
+        content += `<button class="start-button game-button w-64" onclick="window.location.reload()">Tekrar Oyna</button>`;
+        
+        gamePanel.innerHTML = content;
+
+        // Oyun bittiğinde kamerayı yatağa yakınlaştır
+        new TWEEN.Tween(camera.position).to({ x: 0, y: 1.5, z: 1.5 }, 1000).easing(TWEEN.Easing.Quadratic.Out).start();
+    }
+    
+    // TWEEN.js (Basit animasyonlar için)
+    // Kesilen TWEEN.js kodunun tamamlanması
+    var TWEEN = (function () {
+
+        var _tweens = [];
+
+        return {
+
+            getAll: function () {
+
+                return _tweens;
+
+            },
+
+            removeAll: function () {
+
+                _tweens = [];
+
+            },
+
+            add: function (tween) {
+
+                _tweens.push(tween);
+
+            },
+
+            remove: function (tween) {
+
+                var i = _tweens.indexOf(tween);
+
+                if (i !== - 1) {
+
+                    _tweens.splice(i, 1);
+
+                }
+
+            },
+
+            update: function (time, preserve) {
+
+                if (_tweens.length === 0) return false;
+
+                var i = 0;
+
+                time = time !== undefined ? time : TWEEN.now();
+
+                while (i < _tweens.length) {
+
+                    if (_tweens[i].update(time) || preserve) {
+
+                        i++;
+
+                    } else {
+
+                        _tweens.splice(i, 1);
+
+                    }
+
+                }
+
+                return true;
+
+            },
+
+            Tween: function (object) {
+
+                var _object = object;
+                var _valuesStart = {};
+                var _valuesEnd = {};
+                var _duration = 1000;
+                var _easingFunction = TWEEN.Easing.Linear.None;
+                var _interpolationFunction = TWEEN.Interpolation.Linear;
+                var _startTime = 0;
+                var _delayTime = 0;
+                var _chainedTweens = [];
+                var _onStartCallback = null;
+                var _onStartCallbackFired = false;
+                var _onUpdateCallback = null;
+                var _onCompleteCallback = null;
+                var _onStopCallback = null;
+                var _pausedTime = null;
+                var _isPaused = false;
+                var _repeat = 0;
+                var _repeatDelayTime = undefined;
+                var _yoyo = false;
+                var _reversed = false;
+
+                // Set all starting values present on the target object
+                for (var field in object) {
+
+                    _valuesStart[field] = parseFloat(object[field], 10);
+
+                }
+
+                this.to = function (properties, duration) {
+
+                    _valuesEnd = properties;
+
+                    if (duration !== undefined) {
+
+                        _duration = duration;
+
+                    }
+
+                    return this;
+
+                };
+
+                this.start = function (time) {
+
+                    TWEEN.add(this);
+
+                    _onStartCallbackFired = false;
+                    _pausedTime = 0;
+
+                    _startTime = time !== undefined ? time : TWEEN.now();
+                    _startTime += _delayTime;
+
+                    for (var property in _valuesEnd) {
+
+                        // Check if an ending value exists for this property and the starting value exists on the object
+                        if (_valuesEnd[property] !== undefined && _object[property] !== undefined) {
+
+                            // If we don't have a starting value, we use the current value of the object
+                            if (_valuesStart[property] === undefined) {
+                                _valuesStart[property] = _object[property];
+                            }
+
+                        }
+
+                    }
+
+                    return this;
+
+                };
+
+                this.stop = function () {
+
+                    if (TWEEN.remove(this)) {
+
+                        if (_onStopCallback) {
+
+                            _onStopCallback(_object);
+
+                        }
+
+                    }
+
+                    return this;
+
+                };
+
+                this.chain = function () {
+
+                    _chainedTweens = arguments;
+                    return this;
+
+                };
+
+                this.repeat = function (times) {
+
+                    _repeat = times;
+                    return this;
+
+                };
+
+                this.repeatDelay = function (amount) {
+
+                    _repeatDelayTime = amount;
+                    return this;
+
+                };
+
+                this.yoyo = function (yoyo) {
+
+                    _yoyo = yoyo;
+                    return this;
+
+                };
+
+                this.easing = function (easing) {
+
+                    _easingFunction = easing;
+                    return this;
+
+                };
+
+                this.interpolation = function (interpolation) {
+
+                    _interpolationFunction = interpolation;
+                    return this;
+
+                };
+
+                this.delay = function (amount) {
+
+                    _delayTime = amount;
+                    return this;
+
+                };
+
+                this.onStart = function (callback) {
+
+                    _onStartCallback = callback;
+                    return this;
+
+                };
+
+                this.onUpdate = function (callback) {
+
+                    _onUpdateCallback = callback;
+                    return this;
+
+                };
+
+                this.onComplete = function (callback) {
+
+                    _onCompleteCallback = callback;
+                    return this;
+
+                };
+
+                this.onStop = function (callback) {
+
+                    _onStopCallback = callback;
+                    return this;
+
+                };
+                
+                this.update = function (time) {
+
+                    var property;
+                    var elapsed;
+                    var value;
+                    var allValuesStart = {};
+                    var time_since_stop = time - _startTime + _pausedTime;
+
+                    if (time_since_stop < _delayTime) return true;
+
+                    if (_onStartCallbackFired === false) {
+
+                        if (_onStartCallback) {
+
+                            _onStartCallback(_object);
+
+                        }
+
+                        _onStartCallbackFired = true;
+
+                    }
+
+                    elapsed = (time_since_stop - _delayTime) / _duration;
+                    elapsed = elapsed > 1 ? 1 : elapsed;
+                    
+                    value = _easingFunction(elapsed);
+
+                    for (property in _valuesEnd) {
+
+                        var start = _valuesStart[property] || 0;
+                        var end = _valuesEnd[property];
+
+                        if (end instanceof Array) {
+
+                            _object[property] = _interpolationFunction(end, value);
+
+                        } else {
+
+                            _object[property] = start + (end - start) * value;
+
+                        }
+
+                    }
+
+                    if (_onUpdateCallback !== null) {
+
+                        _onUpdateCallback(_object);
+
+                    }
+
+                    if (elapsed === 1) {
+
+                        if (_repeat > 0) {
+
+                            if (isFinite(_repeat)) {
+
+                                _repeat--;
+
+                            }
+
+                            // swap beginning and ending values when yoyo is set (also needed for first repeat)
+                            if (_yoyo) {
+
+                                for (property in _valuesStart) {
+
+                                    allValuesStart[property] = _valuesStart[property];
+                                    _valuesStart[property] = _valuesEnd[property];
+                                    _valuesEnd[property] = allValuesStart[property];
+
+                                }
+                                
+                                _reversed = !_reversed;
+
+                            }
+
+                            if (_repeatDelayTime !== undefined) {
+
+                                _startTime = time + _repeatDelayTime;
+
+                            } else {
+
+                                _startTime = time;
+
+                            }
+                            
+                            if (_onStartCallback) {
+                                _onStartCallback(_object);
+                            }
+
+                            return true;
+
+                        } else {
+
+                            if (_onCompleteCallback !== null) {
+
+                                _onCompleteCallback(_object);
+
+                            }
+
+                            for (var i = 0, numChainedTweens = _chainedTweens.length; i < numChainedTweens; i++) {
+
+                                _chainedTweens[i].start(time);
+
+                            }
+
+                            return false;
+
+                        }
+
+                    }
+
+                    return true;
+
+                };
+            }
+        };
+    })();
+
+    TWEEN.now = function () {
+        return performance.now();
+    };
+
+    // Easing Functions
+    TWEEN.Easing = {
+
+        Linear: {
+
+            None: function (k) {
+
+                return k;
+
+            }
+
+        },
+
+        Quadratic: {
+
+            In: function (k) {
+
+                return k * k;
+
+            },
+
+            Out: function (k) {
+
+                return k * (2 - k);
+
+            },
+
+            InOut: function (k) {
+
+                if ((k *= 2) < 1) return 0.5 * k * k;
+                return - 0.5 * (--k * (k - 2) - 1);
+
+            }
+
+        },
+
+        Cubic: {
+
+            In: function (k) {
+
+                return k * k * k;
+
+            },
+
+            Out: function (k) {
+
+                return --k * k * k + 1;
+
+            },
+
+            InOut: function (k) {
+
+                if ((k *= 2) < 1) return 0.5 * k * k * k;
+                return 0.5 * ((k -= 2) * k * k + 2);
+
+            }
+
+        },
+
+        Quartic: {
+
+            In: function (k) {
+
+                return k * k * k * k;
+
+            },
+
+            Out: function (k) {
+
+                return 1 - (--k * k * k * k);
+
+            },
+
+            InOut: function (k) {
+
+                if ((k *= 2) < 1) return 0.5 * k * k * k * k;
+                return - 0.5 * ((k -= 2) * k * k * k - 2);
+
+            }
+
+        },
+
+        Quintic: {
+
+            In: function (k) {
+
+                return k * k * k * k * k;
+
+            },
+
+            Out: function (k) {
+
+                return --k * k * k * k * k + 1;
+
+            },
+
+            InOut: function (k) {
+
+                if ((k *= 2) < 1) return 0.5 * k * k * k * k * k;
+                return 0.5 * ((k -= 2) * k * k * k * k + 2);
+
+            }
+
+        },
+
+        Sinusoidal: {
+
+            In: function (k) {
+
+                return 1 - Math.cos(k * Math.PI / 2);
+
+            },
+
+            Out: function (k) {
+
+                return Math.sin(k * Math.PI / 2);
+
+            },
+
+            InOut: function (k) {
+
+                return 0.5 * (1 - Math.cos(Math.PI * k));
+
+            }
+
+        }
+        
+    };
+
+    // Interpolation (Gerektiği için temel bir Linear fonksiyon eklenmiştir)
+    TWEEN.Interpolation = {
+
+        Linear: function (v, k) {
+
+            var m = v.length - 1;
+            var f = m * k;
+            var i = Math.floor(f);
+            var fn = TWEEN.Interpolation.Utils.Linear;
+
+            if (k < 0) return fn(v[0], v[1], f);
+            if (k > 1) return fn(v[m], v[m - 1], m - f);
+
+            return fn(v[i], v[i + 1 > m ? m : i + 1], f - i);
+
+        },
+
+        Utils: {
+
+            Linear: function (p0, p1, t) {
+
+                return (p1 - p0) * t + p0;
+
+            }
+
+        }
+
+    };
+
+    // Tüm başlangıç işlemlerini ve animasyon döngüsünü başlat
+    window.onload = function () {
+        initThree();
+        animate();
+        // Start butonu tıklama olayını ekle
+        startButton.addEventListener('click', startGame);
+    }
+</script>
+</body>
+</html>
